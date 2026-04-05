@@ -4,7 +4,7 @@ Application SaaS de génération de recettes personnalisées par intelligence ar
 
 ## Démo en ligne
 
-**[kooki.vercel.app](https://kooki.vercel.app)** - déploiement Vercel
+**[kooki.vercel.app](https://kooki-demo.senan.fr)** - déploiement Vercel
 
 Compte de démonstration :
 - Email : `demo@kooki.fr`
