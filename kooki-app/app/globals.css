@@ -1,0 +1,15 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark, .dark *));
+
+html {
+  background-color: #1a0800;
+}
+
+body {
+  font-family: var(--font-nunito);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}

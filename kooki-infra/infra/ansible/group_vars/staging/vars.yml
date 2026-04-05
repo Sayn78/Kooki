@@ -1,0 +1,18 @@
+---
+# Variables non-secrètes — staging Kooki
+n8n_domain: "n8n-kooki-staging.senan.fr"
+n8n_port: 5678
+n8n_install_dir: /opt/n8n
+n8n_compose_file: docker-compose.yml
+n8n_volume_name: n8n_data
+
+kooki_frontend_url: "https://kooki-staging.senan.fr"
+n8n_webhook_url: "https://n8n-kooki-staging.senan.fr"
+
+# Credentials (valeurs depuis vault)
+n8n_owner_email: "{{ vault_n8n_owner_email }}"
+n8n_owner_password: "{{ vault_n8n_owner_password }}"
+n8n_owner_first_name: "{{ vault_n8n_owner_first_name | default('Admin') }}"
+n8n_owner_last_name: "{{ vault_n8n_owner_last_name | default('Kooki') }}"
+anthropic_api_key: "{{ vault_anthropic_api_key }}"
+n8n_webhook_secret: "{{ vault_n8n_webhook_secret }}"

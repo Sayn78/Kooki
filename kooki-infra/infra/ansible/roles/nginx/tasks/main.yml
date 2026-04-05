@@ -1,0 +1,56 @@
+---
+# Installation Nginx + configuration reverse proxy N8N + SSL Let's Encrypt
+
+- name: Installer Nginx
+  ansible.builtin.apt:
+    name: nginx
+    state: present
+
+- name: Activer et démarrer Nginx
+  ansible.builtin.systemd:
+    name: nginx
+    enabled: true
+    state: started
+
+- name: Installer Certbot et le plugin Nginx
+  ansible.builtin.apt:
+    name:
+      - certbot
+      - python3-certbot-nginx
+    state: present
+
+- name: Déployer la configuration Nginx pour N8N
+  ansible.builtin.template:
+    src: n8n.conf.j2
+    dest: "/etc/nginx/sites-available/n8n-{{ env }}.conf"
+    mode: "0644"
+  notify: Recharger Nginx
+
+- name: Activer le site Nginx
+  ansible.builtin.file:
+    src: "/etc/nginx/sites-available/n8n-{{ env }}.conf"
+    dest: "/etc/nginx/sites-enabled/n8n-{{ env }}.conf"
+    state: link
+  notify: Recharger Nginx
+
+- name: Désactiver le site par défaut Nginx
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  notify: Recharger Nginx
+
+- name: Vérifier la configuration Nginx
+  ansible.builtin.command: nginx -t
+  changed_when: false
+
+- name: Obtenir le certificat SSL Let's Encrypt
+  ansible.builtin.command: >
+    certbot --nginx
+    -d {{ n8n_domain }}
+    --non-interactive
+    --agree-tos
+    --email admin@senan.fr
+    --redirect
+  args:
+    creates: "/etc/letsencrypt/live/{{ n8n_domain }}/fullchain.pem"
+  notify: Recharger Nginx

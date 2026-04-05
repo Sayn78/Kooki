@@ -1,0 +1,207 @@
+{
+  "name": "Kooki — Génération recette par critères",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "recipe-generate",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-0001-0001-000000000001",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 300],
+      "webhookId": "recipe-generate"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true },
+          "conditions": [
+            {
+              "id": "check-secret",
+              "leftValue": "={{ $json.headers['x-webhook-secret'] }}",
+              "rightValue": "={{ $env.KOOKI_WEBHOOK_SECRET }}",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-0002-0002-0002-000000000002",
+      "name": "Vérifier Secret",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [470, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"error\": \"Unauthorized\" }",
+        "options": { "responseCode": 401 }
+      },
+      "id": "a1b2c3d4-0003-0003-0003-000000000003",
+      "name": "Réponse 401",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [690, 480]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.KOOKI_API_URL }}/api/internal/recipe-result",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-webhook-secret", "value": "={{ $env.KOOKI_WEBHOOK_SECRET }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "recipeId", "value": "={{ $json.body.recipeId }}" },
+            { "name": "status", "value": "processing" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0004-0004-0004-000000000004",
+      "name": "Status → processing",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [690, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{ $env.ANTHROPIC_API_KEY }}" },
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "content-type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"claude-haiku-4-5-20251001\",\n  \"max_tokens\": 2048,\n  \"system\": \"Tu es Kooki, un chef cuisinier virtuel expert et pédagogue. Tu génères des recettes de cuisine complètes, claires et réalisables pour des cuisiniers amateurs et confirmés.\\n\\nRÈGLES ABSOLUES :\\n1. Tu réponds UNIQUEMENT avec un objet JSON valide, sans texte avant ou après.\\n2. Tu n'ajoutes JAMAIS de markdown, de balises code, ni d'explication hors du JSON.\\n3. Tous les champs sont obligatoires, sauf valeurs_nutritionnelles qui est optionnel.\\n4. Les ingrédients et les étapes sont toujours des tableaux avec au moins un élément.\\n\\nFORMAT DE RÉPONSE OBLIGATOIRE :\\n{\\n  \\\"titre\\\": \\\"Nom de la recette\\\",\\n  \\\"description\\\": \\\"Courte description appétissante en 1-2 phrases\\\",\\n  \\\"temps_preparation\\\": 15,\\n  \\\"temps_cuisson\\\": 30,\\n  \\\"nombre_personnes\\\": 4,\\n  \\\"difficulte\\\": \\\"facile\\\",\\n  \\\"ingredients\\\": [\\n    { \\\"nom\\\": \\\"Tomates cerises\\\", \\\"quantite\\\": \\\"250\\\", \\\"unite\\\": \\\"g\\\" }\\n  ],\\n  \\\"etapes\\\": [\\n    { \\\"numero\\\": 1, \\\"description\\\": \\\"Préchauffer le four à 180°C.\\\" }\\n  ],\\n  \\\"conseils\\\": [\\\"Conseil optionnel\\\"],\\n  \\\"valeurs_nutritionnelles\\\": { \\\"calories\\\": 320, \\\"proteines\\\": 18, \\\"glucides\\\": 42, \\\"lipides\\\": 9 }\\n}\\n\\nCORRESPONDANCES DE DIFFICULTÉ :\\n- \\\"facile\\\" → recette simple, moins de 10 ingrédients, techniques de base\\n- \\\"moyen\\\" → quelques techniques intermédiaires, patience requise\\n- \\\"chef\\\" → techniques avancées, précision nécessaire\\n\\nCORRESPONDANCES DE TEMPS :\\n- \\\"15min\\\" → temps_preparation + temps_cuisson ≤ 15 minutes\\n- \\\"30min\\\" → entre 16 et 30 minutes\\n- \\\"1h+\\\" → supérieur à 30 minutes\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Génère une recette avec les critères suivants :\\n- Type de cuisine : {{ $('Webhook Trigger').item.json.body.criteria.type_cuisine }}\\n- Régime alimentaire : {{ $('Webhook Trigger').item.json.body.criteria.regime }}\\n- Temps de préparation : {{ $('Webhook Trigger').item.json.body.criteria.temps_preparation }}\\n- Nombre de personnes : {{ $('Webhook Trigger').item.json.body.criteria.nombre_personnes }}\\n- Niveau de difficulté : {{ $('Webhook Trigger').item.json.body.criteria.difficulte }}\\n- Ingrédient principal : {{ $('Webhook Trigger').item.json.body.criteria.ingredient_principal || 'Aucun' }}\"\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0005-0005-0005-000000000005",
+      "name": "Appel Claude Haiku",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [910, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.item.json;\nconst text = response.content[0].text;\n\nlet recipeContent;\ntry {\n  recipeContent = JSON.parse(text);\n} catch (e) {\n  // Essayer d'extraire le JSON si Claude a ajouté du texte autour\n  const match = text.match(/\\{[\\s\\S]*\\}/);\n  if (match) {\n    recipeContent = JSON.parse(match[0]);\n  } else {\n    throw new Error('Impossible de parser la réponse Claude: ' + text);\n  }\n}\n\nreturn {\n  recipeId: $('Webhook Trigger').item.json.body.recipeId,\n  content: recipeContent,\n  title: recipeContent.titre || 'Recette sans titre'\n};",
+        "onError": "continueErrorOutput"
+      },
+      "id": "a1b2c3d4-0006-0006-0006-000000000006",
+      "name": "Parser réponse",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1130, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.KOOKI_API_URL }}/api/internal/recipe-result",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-webhook-secret", "value": "={{ $env.KOOKI_WEBHOOK_SECRET }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"recipeId\": \"{{ $json.recipeId }}\",\n  \"status\": \"done\",\n  \"title\": \"{{ $json.title }}\",\n  \"content\": {{ JSON.stringify($json.content) }}\n}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0007-0007-0007-000000000007",
+      "name": "Status → done",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1350, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"ok\": true }",
+        "options": { "responseCode": 200 }
+      },
+      "id": "a1b2c3d4-0008-0008-0008-000000000008",
+      "name": "Réponse 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1570, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.KOOKI_API_URL }}/api/internal/recipe-result",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-webhook-secret", "value": "={{ $env.KOOKI_WEBHOOK_SECRET }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "recipeId", "value": "={{ $('Webhook Trigger').item.json.body.recipeId }}" },
+            { "name": "status", "value": "error" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0009-0009-0009-000000000009",
+      "name": "Status → error",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1130, 480]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [[{ "node": "Vérifier Secret", "type": "main", "index": 0 }]]
+    },
+    "Vérifier Secret": {
+      "main": [
+        [{ "node": "Status → processing", "type": "main", "index": 0 }],
+        [{ "node": "Réponse 401", "type": "main", "index": 0 }]
+      ]
+    },
+    "Status → processing": {
+      "main": [[{ "node": "Appel Claude Haiku", "type": "main", "index": 0 }]]
+    },
+    "Appel Claude Haiku": {
+      "main": [
+        [{ "node": "Parser réponse", "type": "main", "index": 0 }],
+        [{ "node": "Status → error", "type": "main", "index": 0 }]
+      ]
+    },
+    "Parser réponse": {
+      "main": [
+        [{ "node": "Status → done", "type": "main", "index": 0 }],
+        [{ "node": "Status → error", "type": "main", "index": 0 }]
+      ]
+    },
+    "Status → done": {
+      "main": [[{ "node": "Réponse 200", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": ""
+  },
+  "meta": {
+    "instanceId": "kooki"
+  }
+}

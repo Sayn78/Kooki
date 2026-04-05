@@ -1,0 +1,32 @@
+version: "3.8"
+
+services:
+  n8n:
+    image: n8nio/n8n:2.12.3
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:{{ n8n_port }}:5678"   # exposé uniquement en local, Nginx fait le proxy
+    environment:
+      - WEBHOOK_URL={{ n8n_webhook_url }}/
+      - N8N_HOST={{ n8n_domain }}
+      - N8N_PROTOCOL=https
+      - N8N_DEFAULT_USER_EMAIL={{ n8n_owner_email }}
+      - N8N_DEFAULT_USER_PASSWORD={{ n8n_owner_password }}
+      - N8N_DEFAULT_USER_FIRST_NAME={{ n8n_owner_first_name }}
+      - N8N_DEFAULT_USER_LAST_NAME={{ n8n_owner_last_name }}
+      - GENERIC_TIMEZONE=Europe/Paris
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - ANTHROPIC_API_KEY={{ anthropic_api_key }}
+      - KOOKI_API_URL={{ kooki_frontend_url }}
+      - KOOKI_WEBHOOK_SECRET={{ n8n_webhook_secret }}
+    volumes:
+      - {{ n8n_volume_name }}:/home/node/.n8n
+    networks:
+      - n8n-network
+
+volumes:
+  {{ n8n_volume_name }}:
+
+networks:
+  n8n-network:
+    driver: bridge

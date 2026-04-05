@@ -1,0 +1,35 @@
+version: "3.8"
+
+services:
+  n8n:
+    image: n8nio/n8n:2.12.3
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      # URL publique de N8N (pour les webhooks)
+      - WEBHOOK_URL=${N8N_WEBHOOK_URL:-https://n8n-kooki.senan.fr}
+      # Compte owner N8N
+      - N8N_DEFAULT_USER_EMAIL=${N8N_OWNER_EMAIL}
+      - N8N_DEFAULT_USER_PASSWORD=${N8N_OWNER_PASSWORD}
+      - N8N_DEFAULT_USER_FIRST_NAME=${N8N_OWNER_FIRST_NAME:-Admin}
+      - N8N_DEFAULT_USER_LAST_NAME=${N8N_OWNER_LAST_NAME:-Kooki}
+      # Timezone
+      - GENERIC_TIMEZONE=Europe/Paris
+      # Autoriser l'accès aux variables d'env dans les expressions ($env.VAR)
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      # Clés API (accessibles dans les workflows N8N)
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - KOOKI_API_URL=${KOOKI_FRONTEND_URL:-https://kooki.senan.fr}
+      - KOOKI_WEBHOOK_SECRET=${N8N_WEBHOOK_SECRET}
+    volumes:
+      - n8n_data:/home/node/.n8n
+    networks:
+      - n8n-network
+
+volumes:
+  n8n_data:
+
+networks:
+  n8n-network:
+    driver: bridge

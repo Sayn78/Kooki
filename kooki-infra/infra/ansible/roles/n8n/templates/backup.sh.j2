@@ -1,0 +1,40 @@
+#!/bin/bash
+# Backup N8N {{ env }} → Hetzner Object Storage
+# Exécuté par cron le dimanche à 02:00
+
+set -euo pipefail
+
+DATE=$(date +%Y%m%d_%H%M%S)
+ENV="{{ env }}"
+BACKUP_DIR="/tmp/n8n-backup-${ENV}-${DATE}"
+INSTALL_DIR="{{ n8n_install_dir }}"
+BUCKET="{{ backup_bucket }}"
+
+echo "[$(date)] Démarrage backup N8N ${ENV}"
+
+mkdir -p "${BACKUP_DIR}"
+
+# 1. Export des workflows N8N
+echo "[$(date)] Export des workflows..."
+docker exec $(docker compose -f "${INSTALL_DIR}/docker-compose.yml" ps -q n8n) \
+  n8n export:workflow --all --output="/tmp/workflows-${ENV}-${DATE}.json"
+mv "/tmp/workflows-${ENV}-${DATE}.json" "${BACKUP_DIR}/"
+
+# 2. Backup du volume Docker
+echo "[$(date)] Backup du volume Docker..."
+docker run --rm \
+  --volumes-from $(docker compose -f "${INSTALL_DIR}/docker-compose.yml" ps -q n8n) \
+  -v "${BACKUP_DIR}":/backup \
+  alpine tar czf "/backup/n8n-volume-${ENV}-${DATE}.tar.gz" /home/node/.n8n
+
+# 3. Upload vers Hetzner Object Storage
+echo "[$(date)] Upload vers Object Storage..."
+rclone copy "${BACKUP_DIR}" "hetzner-s3:${BUCKET}/n8n/${ENV}/${DATE}/"
+
+# 4. Nettoyage local
+rm -rf "${BACKUP_DIR}"
+
+# 5. Purger les backups de plus de 28 jours (4 semaines)
+rclone delete --min-age 28d "hetzner-s3:${BUCKET}/n8n/${ENV}/"
+
+echo "[$(date)] Backup N8N ${ENV} terminé avec succès"

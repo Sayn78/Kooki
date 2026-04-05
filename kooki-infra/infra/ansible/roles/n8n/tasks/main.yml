@@ -1,0 +1,39 @@
+---
+# Déploiement N8N via Docker Compose
+# Idempotent : peut être rejoué à chaque déploiement
+
+- name: Créer le répertoire d'installation N8N
+  ansible.builtin.file:
+    path: "{{ n8n_install_dir }}"
+    state: directory
+    owner: deploy
+    group: deploy
+    mode: "0750"
+
+- name: Déployer le docker-compose.yml
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ n8n_install_dir }}/docker-compose.yml"
+    owner: deploy
+    group: deploy
+    mode: "0640"
+  notify: Redémarrer N8N
+
+- name: Déployer le fichier .env (secrets depuis vault)
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ n8n_install_dir }}/.env"
+    owner: deploy
+    group: deploy
+    mode: "0600"
+  notify: Redémarrer N8N
+
+- name: Tirer la dernière image N8N
+  community.docker.docker_compose_v2_pull:
+    project_src: "{{ n8n_install_dir }}"
+  notify: Redémarrer N8N
+
+- name: Démarrer N8N
+  community.docker.docker_compose_v2:
+    project_src: "{{ n8n_install_dir }}"
+    state: present

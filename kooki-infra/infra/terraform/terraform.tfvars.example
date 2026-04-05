@@ -1,0 +1,12 @@
+# Copier en terraform.tfvars et remplir les valeurs
+# Ne jamais committer terraform.tfvars (contient des secrets)
+
+hcloud_token   = "VOTRE_TOKEN_HETZNER_API"
+ssh_public_key = "ssh-ed25519 AAAA... deploy@kooki"
+
+server_name = "kooki-n8n"
+server_type = "cx23"
+location    = "fsn1"
+os_image    = "ubuntu-22.04"
+
+n8n_domain = "n8n-kooki.senan.fr"

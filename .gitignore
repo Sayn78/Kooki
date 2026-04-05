@@ -1,0 +1,25 @@
+# Terraform
+*.tfvars
+.terraform/
+*.tfstate
+*.tfstate.backup
+.terraform.lock.hcl
+
+# Ansible
+**/group_vars/*/vault.yml
+**/inventory/production.ini
+**/inventory/staging.ini
+
+# Next.js
+.next/
+node_modules/
+.env.local
+.env
+
+# N8N
+kooki-infra/n8n/.env
+**/n8n/.env
+
+# OS
+.DS_Store
+Thumbs.db

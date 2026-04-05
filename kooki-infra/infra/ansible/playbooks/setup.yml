@@ -1,0 +1,87 @@
+---
+# Configuration initiale complète du VPS Kooki
+# Usage : ansible-playbook playbooks/setup.yml --ask-vault-pass
+#
+# Ce playbook est idempotent — peut être rejoué sans effet de bord.
+
+- name: Configuration initiale du VPS
+  hosts: n8n
+  become: true
+
+  pre_tasks:
+    - name: Mettre à jour les paquets apt
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: safe
+        cache_valid_time: 3600
+
+    - name: Installer les paquets système essentiels
+      ansible.builtin.apt:
+        name:
+          - curl
+          - git
+          - ufw
+          - fail2ban
+          - unzip
+          - ca-certificates
+          - gnupg
+        state: present
+
+    - name: Créer l'utilisateur deploy
+      ansible.builtin.user:
+        name: deploy
+        shell: /bin/bash
+        groups: sudo
+        append: true
+        create_home: true
+
+    - name: Autoriser la clé SSH pour l'utilisateur deploy
+      ansible.posix.authorized_key:
+        user: deploy
+        key: "{{ lookup('env', 'SSH_PUBLIC_KEY') }}"
+        exclusive: true
+        state: present
+
+    - name: Configurer sudo sans mot de passe pour deploy
+      ansible.builtin.lineinfile:
+        path: /etc/sudoers.d/deploy
+        line: "deploy ALL=(ALL) NOPASSWD:ALL"
+        create: true
+        validate: "visudo -cf %s"
+        mode: "0440"
+
+    # --- Pare-feu ---
+    - name: Configurer ufw — refuser tout par défaut
+      community.general.ufw:
+        state: enabled
+        policy: deny
+        direction: incoming
+
+    - name: Configurer ufw — autoriser SSH
+      community.general.ufw:
+        rule: allow
+        port: "22"
+        proto: tcp
+
+    - name: Configurer ufw — autoriser HTTP
+      community.general.ufw:
+        rule: allow
+        port: "80"
+        proto: tcp
+
+    - name: Configurer ufw — autoriser HTTPS
+      community.general.ufw:
+        rule: allow
+        port: "443"
+        proto: tcp
+
+    # --- fail2ban ---
+    - name: Activer et démarrer fail2ban
+      ansible.builtin.systemd:
+        name: fail2ban
+        enabled: true
+        state: started
+
+  roles:
+    - docker
+    - nginx
