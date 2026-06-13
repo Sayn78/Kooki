@@ -3,12 +3,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { authClient } from "@/lib/auth/client";
 import { FlowButton } from "@/components/ui/flow-button";
 
 export default function LoginPage() {
   const router = useRouter();
-  const supabase = createClient();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -20,7 +19,7 @@ export default function LoginPage() {
     setError("");
     setLoading(true);
 
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    const { error } = await authClient.signIn.email({ email, password });
 
     if (error) {
       setError("Email ou mot de passe incorrect.");
@@ -91,23 +90,8 @@ export default function LoginPage() {
               />
             </form>
 
-            <div className="mt-6 text-center space-y-2">
-              <Link
-                href="/forgot-password"
-                className="text-sm text-orange-500 hover:underline block"
-              >
-                Mot de passe oublié ?
-              </Link>
-              {process.env.NEXT_PUBLIC_DEMO_MODE === "true" ? (
-                <p className="text-sm text-gray-400">Application en mode démo</p>
-              ) : (
-                <p className="text-sm text-gray-500">
-                  Pas de compte ?{" "}
-                  <Link href="/register" className="text-orange-500 font-medium hover:underline">
-                    S'inscrire gratuitement
-                  </Link>
-                </p>
-              )}
+            <div className="mt-6 text-center">
+              <p className="text-sm text-gray-400">Application en mode démo</p>
             </div>
           </div>
         </div>

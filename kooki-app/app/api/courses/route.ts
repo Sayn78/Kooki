@@ -1,36 +1,35 @@
-import { createClient } from "@/lib/supabase/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { db } from "@/lib/db";
+import { shopping_list_items } from "@/lib/db/schema";
+import { asc, eq } from "drizzle-orm";
+import { getSessionUser } from "@/lib/auth/session";
+import { serverError, unauthorized } from "@/lib/api";
 
 // GET /api/courses — liste les items de courses
 export async function GET() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser();
+  if (!user) return unauthorized();
 
-  if (!user) return Response.json({ error: "Non autorisé" }, { status: 401 });
+  try {
+    const items = await db
+      .select()
+      .from(shopping_list_items)
+      .where(eq(shopping_list_items.user_id, user.id))
+      .orderBy(
+        asc(shopping_list_items.checked),
+        asc(shopping_list_items.ordre),
+        asc(shopping_list_items.created_at),
+      );
 
-  const { data, error } = await supabaseAdmin
-    .from("shopping_list_items")
-    .select("*")
-    .eq("user_id", user.id)
-    .order("checked", { ascending: true })
-    .order("ordre", { ascending: true })
-    .order("created_at", { ascending: true });
-
-  if (error) return Response.json({ error: error.message }, { status: 500 });
-
-  return Response.json({ items: data });
+    return Response.json({ items });
+  } catch (e) {
+    return serverError(e);
+  }
 }
 
 // POST /api/courses — ajouter un item
 export async function POST(req: Request) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) return Response.json({ error: "Non autorisé" }, { status: 401 });
+  const user = await getSessionUser();
+  if (!user) return unauthorized();
 
   const { nom, quantite, categorie } = await req.json();
 
@@ -38,13 +37,19 @@ export async function POST(req: Request) {
     return Response.json({ error: "Le nom de l'article est requis." }, { status: 400 });
   }
 
-  const { data, error } = await supabaseAdmin
-    .from("shopping_list_items")
-    .insert({ user_id: user.id, nom: nom.trim(), quantite, categorie })
-    .select()
-    .single();
+  try {
+    const [item] = await db
+      .insert(shopping_list_items)
+      .values({
+        user_id: user.id,
+        nom: nom.trim(),
+        quantite: quantite || null,
+        categorie: categorie || null,
+      })
+      .returning();
 
-  if (error) return Response.json({ error: error.message }, { status: 500 });
-
-  return Response.json({ item: data }, { status: 201 });
+    return Response.json({ item }, { status: 201 });
+  } catch (e) {
+    return serverError(e);
+  }
 }

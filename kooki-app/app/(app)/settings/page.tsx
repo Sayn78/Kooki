@@ -1,17 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { createClient } from "@/lib/supabase/client";
-import { FlowButton } from "@/components/ui/flow-button";
 
 export default function SettingsPage() {
-  const supabase = createClient();
-
-  const [newPassword, setNewPassword] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [pwSuccess, setPwSuccess] = useState(false);
-  const [pwError, setPwError] = useState("");
-  const [pwLoading, setPwLoading] = useState(false);
   const [isDark, setIsDark] = useState(false);
 
   useEffect(() => {
@@ -28,29 +19,6 @@ export default function SettingsPage() {
       document.documentElement.classList.remove("dark");
       localStorage.setItem("theme", "light");
     }
-  }
-
-  async function handlePasswordChange(e: React.FormEvent) {
-    e.preventDefault();
-    setPwError("");
-    setPwSuccess(false);
-
-    if (newPassword !== confirm) {
-      setPwError("Les mots de passe ne correspondent pas.");
-      return;
-    }
-
-    setPwLoading(true);
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
-
-    if (error) {
-      setPwError(error.message);
-    } else {
-      setPwSuccess(true);
-      setNewPassword("");
-      setConfirm("");
-    }
-    setPwLoading(false);
   }
 
   return (
@@ -83,38 +51,13 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      {/* Changer mot de passe */}
+      {/* Compte démo */}
       <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-6 mb-6">
-        <h2 className="font-semibold text-gray-900 dark:text-gray-100 mb-4">Changer le mot de passe</h2>
-        <form onSubmit={handlePasswordChange} className="space-y-4">
-          <input
-            type="password"
-            required
-            minLength={8}
-            placeholder="Nouveau mot de passe"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            className="w-full px-4 py-3 rounded-xl border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-gray-100 placeholder:text-gray-500 dark:placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-orange-400"
-          />
-          <input
-            type="password"
-            required
-            placeholder="Confirmer le nouveau mot de passe"
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-            className="w-full px-4 py-3 rounded-xl border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-gray-100 placeholder:text-gray-500 dark:placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-orange-400"
-          />
-          {pwError && <p className="text-sm text-red-600 dark:text-red-400">{pwError}</p>}
-          {pwSuccess && <p className="text-sm text-green-600 dark:text-green-400">Mot de passe mis à jour</p>}
-          <FlowButton
-            type="submit"
-            disabled={pwLoading}
-            text={pwLoading ? "Mise à jour…" : "Mettre à jour"}
-            className="w-full justify-center"
-          />
-        </form>
+        <h2 className="font-semibold text-gray-900 dark:text-gray-100 mb-2">Compte</h2>
+        <p className="text-sm text-gray-500 dark:text-gray-400">
+          Vous êtes connecté sur le compte de démonstration. La gestion du mot de passe est désactivée en mode démo.
+        </p>
       </div>
-
     </div>
   );
 }

@@ -5,7 +5,6 @@ import Link from "next/link";
 import RecipeCard from "@/components/RecipeCard";
 import type { Recipe } from "@/types";
 import { FlowButton } from "@/components/ui/flow-button";
-import { createClient } from "@/lib/supabase/client";
 
 export default function RecettesPage() {
   const [list, setList] = useState<Recipe[]>([]);
@@ -16,17 +15,15 @@ export default function RecettesPage() {
 
   useEffect(() => {
     async function load() {
-      const supabase = createClient();
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-
-      const { data } = await supabase
-        .from("recipes")
-        .select("id, title, status, criteria, is_favorite, created_at")
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false });
-
-      setList((data ?? []) as Recipe[]);
+      try {
+        const res = await fetch("/api/recettes");
+        if (res.ok) {
+          const data = await res.json();
+          setList((data.recipes ?? []) as Recipe[]);
+        }
+      } catch {
+        // silencieux : la liste reste vide
+      }
       setLoading(false);
     }
     load();

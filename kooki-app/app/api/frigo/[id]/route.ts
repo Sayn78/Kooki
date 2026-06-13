@@ -1,48 +1,56 @@
-import { createClient } from "@/lib/supabase/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { db } from "@/lib/db";
+import { fridge_items } from "@/lib/db/schema";
+import { and, eq } from "drizzle-orm";
+import { getSessionUser } from "@/lib/auth/session";
+import { notFound, serverError, unauthorized } from "@/lib/api";
 
 // PATCH /api/frigo/:id — mettre à jour un ingrédient
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser();
+  if (!user) return unauthorized();
 
-  if (!user) return Response.json({ error: "Non autorisé" }, { status: 401 });
+  const body = await req.json();
+  const updates: Partial<typeof fridge_items.$inferInsert> = {};
+  if ("nom" in body) updates.nom = String(body.nom).trim();
+  if ("quantite" in body) {
+    const q = body.quantite === "" || body.quantite == null ? null : Number(body.quantite);
+    updates.quantite = Number.isFinite(q as number) ? (q as number) : null;
+  }
+  if ("unite" in body) updates.unite = body.unite || null;
+  if ("categorie" in body) updates.categorie = body.categorie || null;
 
-  const updates = await req.json();
+  if (Object.keys(updates).length === 0) {
+    return Response.json({ error: "Aucune modification." }, { status: 400 });
+  }
 
-  const { data, error } = await supabaseAdmin
-    .from("fridge_items")
-    .update(updates)
-    .eq("id", id)
-    .eq("user_id", user.id)
-    .select()
-    .single();
+  try {
+    const [item] = await db
+      .update(fridge_items)
+      .set(updates)
+      .where(and(eq(fridge_items.id, id), eq(fridge_items.user_id, user.id)))
+      .returning();
 
-  if (error) return Response.json({ error: error.message }, { status: 500 });
-
-  return Response.json({ item: data });
+    if (!item) return notFound("Ingrédient introuvable");
+    return Response.json({ item });
+  } catch (e) {
+    return serverError(e);
+  }
 }
 
 // DELETE /api/frigo/:id
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser();
+  if (!user) return unauthorized();
 
-  if (!user) return Response.json({ error: "Non autorisé" }, { status: 401 });
+  try {
+    await db
+      .delete(fridge_items)
+      .where(and(eq(fridge_items.id, id), eq(fridge_items.user_id, user.id)));
 
-  const { error } = await supabaseAdmin
-    .from("fridge_items")
-    .delete()
-    .eq("id", id)
-    .eq("user_id", user.id);
-
-  if (error) return Response.json({ error: error.message }, { status: 500 });
-
-  return Response.json({ ok: true });
+    return Response.json({ ok: true });
+  } catch (e) {
+    return serverError(e);
+  }
 }

@@ -1,33 +1,25 @@
-import { createClient } from "@/lib/supabase/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { db } from "@/lib/db";
+import { recipes } from "@/lib/db/schema";
+import { and, eq, sql } from "drizzle-orm";
+import { getSessionUser } from "@/lib/auth/session";
+import { notFound, serverError, unauthorized } from "@/lib/api";
 
-// PATCH /api/recettes/:id/favorite — toggle favori
+// PATCH /api/recettes/:id/favorite — toggle favori (atomique)
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser();
+  if (!user) return unauthorized();
 
-  if (!user) return Response.json({ error: "Non autorisé" }, { status: 401 });
+  try {
+    const [row] = await db
+      .update(recipes)
+      .set({ is_favorite: sql`NOT ${recipes.is_favorite}` })
+      .where(and(eq(recipes.id, id), eq(recipes.user_id, user.id)))
+      .returning({ is_favorite: recipes.is_favorite });
 
-  // Lire la valeur actuelle
-  const { data: current } = await supabaseAdmin
-    .from("recipes")
-    .select("is_favorite")
-    .eq("id", id)
-    .eq("user_id", user.id)
-    .single();
-
-  if (!current) return Response.json({ error: "Recette introuvable" }, { status: 404 });
-
-  const { error } = await supabaseAdmin
-    .from("recipes")
-    .update({ is_favorite: !current.is_favorite })
-    .eq("id", id)
-    .eq("user_id", user.id);
-
-  if (error) return Response.json({ error: error.message }, { status: 500 });
-
-  return Response.json({ is_favorite: !current.is_favorite });
+    if (!row) return notFound("Recette introuvable");
+    return Response.json({ is_favorite: row.is_favorite });
+  } catch (e) {
+    return serverError(e);
+  }
 }

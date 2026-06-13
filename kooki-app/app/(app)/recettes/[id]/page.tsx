@@ -1,9 +1,13 @@
-import { createClient } from "@/lib/supabase/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import { and, eq } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { recipes } from "@/lib/db/schema";
+import { getSessionUser } from "@/lib/auth/session";
 import RecipeDisplay from "@/components/RecipeDisplay";
 import type { Recipe } from "@/types";
+
+export const dynamic = "force-dynamic";
 
 export default async function RecipeDetailPage({
   params,
@@ -11,17 +15,14 @@ export default async function RecipeDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser();
+  if (!user) notFound();
 
-  const { data } = await supabaseAdmin
-    .from("recipes")
-    .select("*")
-    .eq("id", id)
-    .eq("user_id", user!.id)
-    .single();
+  const [data] = await db
+    .select()
+    .from(recipes)
+    .where(and(eq(recipes.id, id), eq(recipes.user_id, user.id)))
+    .limit(1);
 
   if (!data) notFound();
 

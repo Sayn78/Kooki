@@ -12,6 +12,8 @@ npm run dev          # Démarrer le serveur de dev (http://localhost:3000)
 npm run build        # Build production (valide TypeScript + Next.js)
 npm run lint         # ESLint
 npm run start        # Servir le build de production
+npm run db:push      # Appliquer le schéma Drizzle sur Neon (drizzle-kit push)
+npm run db:seed      # Créer le compte démo + données (db/seed.mjs)
 ```
 
 N8N (depuis `kooki-infra/n8n/`) :
@@ -61,60 +63,67 @@ User clique "Suggérer des recettes" (frigo/page.tsx)
 
 | Fichier | Rôle |
 |---------|------|
-| `lib/supabase/server.ts` | Client SSR (Server Components + Route Handlers) |
-| `lib/supabase/client.ts` | Client navigateur (Client Components) |
-| `lib/supabase/admin.ts` | Service role — bypasse RLS, opérations server-side |
+| `lib/db/schema.ts` | Schéma Drizzle (profiles, recipes, fridge_items, shopping_list_items) |
+| `lib/db/index.ts` | Client Drizzle sur le driver HTTP `@neondatabase/serverless` |
+| `lib/auth/server.ts` | Instance Neon Auth serveur (`.handler()`, `.middleware()`, `.getSession()`) |
+| `lib/auth/client.ts` | Client Neon Auth navigateur (`authClient`) |
+| `lib/auth/session.ts` | Helper `getSessionUser()` pour Route Handlers + Server Components |
+| `lib/api.ts` | Helpers de réponse (`unauthorized`, `notFound`, `serverError`) |
+| `app/api/auth/[...path]/route.ts` | Proxy Neon Auth (sign-in, sign-out, session…) |
+| `proxy.ts` | Middleware Next 16 — protège les routes via Neon Auth |
+| `db/seed.mjs` | Seed compte démo + données (idempotent) |
 | `lib/stripe.ts` | Scaffold Stripe (bêta = inactif) |
-| `db/schema_supabase.sql` | Schéma complet : profiles, recipes, fridge_items, shopping_list_items |
-| `db/rls_policies.sql` | Politiques RLS (user_id = auth.uid()) |
-| `db/auth_hooks.sql` | Hook JWT : injecte subscription_status dans app_metadata |
 | `types/index.ts` | Types TypeScript + constantes UI (CUISINE_TYPES, etc.) |
 | `kooki-infra/n8n/workflow-recipe-generate.json` | Workflow N8N — génération par critères |
 | `kooki-infra/n8n/workflow-fridge-suggest.json` | Workflow N8N — suggestions depuis frigo |
 
 ### Routes groups
 
-- `app/(app)/` — routes authentifiées (redirect `/login` si pas de session)
-- `app/api/internal/` — endpoints N8N uniquement, validés par `x-webhook-secret` (pas de JWT)
-- `app/api/auth/` — endpoints auth publics
-- `app/auth/callback/` — handler liens email Supabase (vérification + reset password)
+- `app/(app)/` — routes authentifiées (protégées par `proxy.ts` + `getSessionUser()` dans le layout)
+- `app/api/internal/` — endpoints N8N uniquement, validés par `x-webhook-secret` (pas de session)
+- `app/api/auth/[...path]/` — proxy Neon Auth (toutes les requêtes d'auth passent par là)
 
-### Pattern session (Supabase)
+Mode démo : compte unique `demo@kooki.fr`, connexion seulement (pas d'inscription ni de
+mot de passe oublié).
+
+### Pattern session (Neon Auth)
 
 ```typescript
 // Server Components / Route Handlers
-import { createClient } from "@/lib/supabase/server"
-const supabase = await createClient()
-const { data: { user } } = await supabase.auth.getUser()
-if (!user) redirect("/login")
+import { getSessionUser } from "@/lib/auth/session"
+const user = await getSessionUser()        // { id, email, name } | null
+if (!user) redirect("/login")              // ou return unauthorized() dans une route
+// Les Server Components qui lisent la session doivent exporter `dynamic = "force-dynamic"`
 
 // Client Components
-import { createClient } from "@/lib/supabase/client"
-const supabase = createClient()
-await supabase.auth.signInWithPassword({ email, password })
-await supabase.auth.signOut()
+import { authClient } from "@/lib/auth/client"
+await authClient.signIn.email({ email, password })
+await authClient.signOut()
 ```
 
 ### Schéma DB (4 tables)
 
 ```
-profiles              id (= auth.users.id), email, display_name, stripe_*, subscription_status
+profiles              id (= neon_auth."user".id, UUID), email, display_name, stripe_*, subscription_status
   └── recipes         id, user_id, title, status, criteria (JSONB), content (JSONB), is_favorite
   └── fridge_items    id, user_id, nom, quantite, unite, categorie
   └── shopping_list_items  id, user_id, nom, quantite, categorie, checked, ordre
 ```
 
-`recipes.status` : `pending | processing | done | error`
-`recipes.criteria.source` : `"criteria"` (génération manuelle) | `"frigo"` (suggestions frigo)
+- Pas de RLS : l'isolation par utilisateur est faite côté app (filtre `user_id` dans chaque requête Drizzle).
+- L'identité vit dans le schéma `neon_auth` (géré par Neon Auth) ; `profiles.id` y fait référence par convention (pas de FK dure vers `neon_auth`).
+- `recipes.status` : `pending | processing | done | error`
+- `recipes.criteria.source` : `"criteria"` (génération manuelle) | `"frigo"` (suggestions frigo) | `"frigo_saved"`
 
 ### Variables d'environnement
 
 | Variable | Description |
 |----------|-------------|
-| `NEXT_PUBLIC_SUPABASE_URL` | URL du projet Supabase |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Clé publique Supabase |
-| `SUPABASE_SERVICE_ROLE_KEY` | Clé service role (serveur uniquement) |
-| `NEXT_PUBLIC_SITE_URL` | URL déployée — pour les redirections email |
+| `DATABASE_URL` | Chaîne de connexion Neon Postgres (pooled en prod) |
+| `NEON_AUTH_BASE_URL` | URL du service Neon Auth (Console → Auth → Configuration) |
+| `NEON_AUTH_COOKIE_SECRET` | Secret de signature des cookies de session (32+ car., serveur uniquement) |
+| `NEXT_PUBLIC_SITE_URL` | URL déployée — base des liens/redirections |
+| `NEXT_PUBLIC_DEMO_MODE` | `"true"` affiche les identifiants démo sur le login |
 | `N8N_WEBHOOK_URL` | URL base des webhooks N8N |
 | `N8N_WEBHOOK_SECRET` | Secret partagé Next.js ↔ N8N |
 | `STRIPE_SECRET_KEY` | Clé Stripe (scaffold, vide en bêta) |

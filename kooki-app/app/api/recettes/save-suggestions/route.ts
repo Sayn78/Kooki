@@ -1,15 +1,14 @@
-import { createClient } from "@/lib/supabase/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { db } from "@/lib/db";
+import { recipes } from "@/lib/db/schema";
+import { and, eq } from "drizzle-orm";
+import { getSessionUser } from "@/lib/auth/session";
+import { notFound, serverError, unauthorized } from "@/lib/api";
 import type { FridgeSuggestContent } from "@/types";
 
 // POST /api/recettes/save-suggestions — sauvegarde les suggestions frigo sélectionnées comme recettes individuelles
 export async function POST(req: Request) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) return Response.json({ error: "Non autorisé" }, { status: 401 });
+  const user = await getSessionUser();
+  if (!user) return unauthorized();
 
   const { sourceRecipeId, selectedIndices } = (await req.json()) as {
     sourceRecipeId: string;
@@ -20,48 +19,48 @@ export async function POST(req: Request) {
     return Response.json({ error: "Paramètres invalides" }, { status: 400 });
   }
 
-  // Récupérer la row source en vérifiant qu'elle appartient à l'utilisateur
-  const { data: source, error: fetchError } = await supabaseAdmin
-    .from("recipes")
-    .select("id, user_id, criteria, content, status")
-    .eq("id", sourceRecipeId)
-    .eq("user_id", user.id)
-    .single();
+  try {
+    // Récupérer la row source en vérifiant qu'elle appartient à l'utilisateur
+    const [source] = await db
+      .select({
+        id: recipes.id,
+        criteria: recipes.criteria,
+        content: recipes.content,
+        status: recipes.status,
+      })
+      .from(recipes)
+      .where(and(eq(recipes.id, sourceRecipeId), eq(recipes.user_id, user.id)))
+      .limit(1);
 
-  if (fetchError || !source) {
-    return Response.json({ error: "Suggestions introuvables" }, { status: 404 });
+    if (!source) return notFound("Suggestions introuvables");
+
+    if (source.status !== "done" || source.criteria?.source !== "frigo") {
+      return Response.json({ error: "Source invalide" }, { status: 400 });
+    }
+
+    const { suggestions } = source.content as FridgeSuggestContent;
+
+    const validIndices = selectedIndices.filter((i) => i >= 0 && i < suggestions.length);
+    if (validIndices.length === 0) {
+      return Response.json({ error: "Aucune suggestion valide sélectionnée" }, { status: 400 });
+    }
+
+    // Créer une row individuelle par suggestion sélectionnée
+    const rows = validIndices.map((i) => ({
+      user_id: user.id,
+      title: suggestions[i].titre,
+      status: "done" as const,
+      criteria: { ...source.criteria, source: "frigo_saved" as const },
+      content: suggestions[i],
+    }));
+
+    const created = await db.insert(recipes).values(rows).returning({ id: recipes.id });
+
+    // Supprimer la row de suggestions source
+    await db.delete(recipes).where(eq(recipes.id, sourceRecipeId));
+
+    return Response.json({ recipeIds: created.map((r) => r.id) }, { status: 201 });
+  } catch (e) {
+    return serverError(e);
   }
-
-  if (source.status !== "done" || source.criteria?.source !== "frigo") {
-    return Response.json({ error: "Source invalide" }, { status: 400 });
-  }
-
-  const { suggestions } = source.content as FridgeSuggestContent;
-
-  // Filtrer les indices valides
-  const validIndices = selectedIndices.filter((i) => i >= 0 && i < suggestions.length);
-  if (validIndices.length === 0) {
-    return Response.json({ error: "Aucune suggestion valide sélectionnée" }, { status: 400 });
-  }
-
-  // Créer une row individuelle par suggestion sélectionnée
-  const rows = validIndices.map((i) => ({
-    user_id: user.id,
-    title: suggestions[i].titre,
-    status: "done" as const,
-    criteria: { ...source.criteria, source: "frigo_saved" as const },
-    content: suggestions[i],
-  }));
-
-  const { data: created, error: insertError } = await supabaseAdmin
-    .from("recipes")
-    .insert(rows)
-    .select("id");
-
-  if (insertError) return Response.json({ error: insertError.message }, { status: 500 });
-
-  // Supprimer la row de suggestions source
-  await supabaseAdmin.from("recipes").delete().eq("id", sourceRecipeId);
-
-  return Response.json({ recipeIds: created.map((r) => r.id) }, { status: 201 });
 }

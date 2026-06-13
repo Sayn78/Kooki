@@ -1,45 +1,39 @@
-import { createClient } from "@/lib/supabase/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { db } from "@/lib/db";
+import { recipes } from "@/lib/db/schema";
+import { and, eq } from "drizzle-orm";
+import { getSessionUser } from "@/lib/auth/session";
+import { notFound, serverError, unauthorized } from "@/lib/api";
 
 // GET /api/recettes/:id — détail d'une recette
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser();
+  if (!user) return unauthorized();
 
-  if (!user) return Response.json({ error: "Non autorisé" }, { status: 401 });
+  try {
+    const [recipe] = await db
+      .select()
+      .from(recipes)
+      .where(and(eq(recipes.id, id), eq(recipes.user_id, user.id)))
+      .limit(1);
 
-  const { data, error } = await supabaseAdmin
-    .from("recipes")
-    .select("*")
-    .eq("id", id)
-    .eq("user_id", user.id)
-    .single();
-
-  if (error || !data) return Response.json({ error: "Recette introuvable" }, { status: 404 });
-
-  return Response.json({ recipe: data });
+    if (!recipe) return notFound("Recette introuvable");
+    return Response.json({ recipe });
+  } catch (e) {
+    return serverError(e);
+  }
 }
 
 // DELETE /api/recettes/:id
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser();
+  if (!user) return unauthorized();
 
-  if (!user) return Response.json({ error: "Non autorisé" }, { status: 401 });
-
-  const { error } = await supabaseAdmin
-    .from("recipes")
-    .delete()
-    .eq("id", id)
-    .eq("user_id", user.id);
-
-  if (error) return Response.json({ error: error.message }, { status: 500 });
-
-  return Response.json({ ok: true });
+  try {
+    await db.delete(recipes).where(and(eq(recipes.id, id), eq(recipes.user_id, user.id)));
+    return Response.json({ ok: true });
+  } catch (e) {
+    return serverError(e);
+  }
 }

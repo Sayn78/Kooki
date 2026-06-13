@@ -1,35 +1,40 @@
 import { after } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { supabaseAdmin } from "@/lib/supabase/admin";
+import { db } from "@/lib/db";
+import { recipes } from "@/lib/db/schema";
+import { desc, eq } from "drizzle-orm";
+import { getSessionUser } from "@/lib/auth/session";
+import { serverError, unauthorized } from "@/lib/api";
+import type { RecipeCriteria } from "@/types";
 
 // GET /api/recettes — liste les recettes de l'utilisateur
 export async function GET() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSessionUser();
+  if (!user) return unauthorized();
 
-  if (!user) return Response.json({ error: "Non autorisé" }, { status: 401 });
+  try {
+    const list = await db
+      .select({
+        id: recipes.id,
+        title: recipes.title,
+        status: recipes.status,
+        criteria: recipes.criteria,
+        is_favorite: recipes.is_favorite,
+        created_at: recipes.created_at,
+      })
+      .from(recipes)
+      .where(eq(recipes.user_id, user.id))
+      .orderBy(desc(recipes.created_at));
 
-  const { data, error } = await supabaseAdmin
-    .from("recipes")
-    .select("id, title, status, criteria, is_favorite, created_at")
-    .eq("user_id", user.id)
-    .order("created_at", { ascending: false });
-
-  if (error) return Response.json({ error: error.message }, { status: 500 });
-
-  return Response.json({ recipes: data });
+    return Response.json({ recipes: list });
+  } catch (e) {
+    return serverError(e);
+  }
 }
 
 // POST /api/recettes — lance la génération d'une recette
 export async function POST(req: Request) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) return Response.json({ error: "Non autorisé" }, { status: 401 });
+  const user = await getSessionUser();
+  if (!user) return unauthorized();
 
   const body = await req.json();
   const { type_cuisine, regime, temps_preparation, nombre_personnes, difficulte, ingredient_principal } = body;
@@ -38,7 +43,7 @@ export async function POST(req: Request) {
     return Response.json({ error: "Tous les critères sont requis." }, { status: 400 });
   }
 
-  const criteria: Record<string, string> = {
+  const criteria: RecipeCriteria = {
     type_cuisine,
     regime,
     temps_preparation,
@@ -51,14 +56,16 @@ export async function POST(req: Request) {
     criteria.ingredient_principal = ingredient_principal;
   }
 
-  // Créer la ligne recipes avec status=pending
-  const { data: recipe, error } = await supabaseAdmin
-    .from("recipes")
-    .insert({ user_id: user.id, criteria, title: "Génération en cours…" })
-    .select("id")
-    .single();
-
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  let recipeId: string;
+  try {
+    const [recipe] = await db
+      .insert(recipes)
+      .values({ user_id: user.id, criteria, title: "Génération en cours…" })
+      .returning({ id: recipes.id });
+    recipeId = recipe.id;
+  } catch (e) {
+    return serverError(e);
+  }
 
   // Déclencher N8N après la réponse (after() garde la fonction active sur Vercel)
   after(async () => {
@@ -66,10 +73,10 @@ export async function POST(req: Request) {
     const webhookSecret = process.env.N8N_WEBHOOK_SECRET;
 
     if (!webhookUrl || !webhookSecret) {
-      await supabaseAdmin
-        .from("recipes")
-        .update({ status: "error", title: "Génération indisponible (démo)" })
-        .eq("id", recipe.id);
+      await db
+        .update(recipes)
+        .set({ status: "error", title: "Génération indisponible (démo)" })
+        .where(eq(recipes.id, recipeId));
       return;
     }
 
@@ -80,17 +87,17 @@ export async function POST(req: Request) {
           "Content-Type": "application/json",
           "x-webhook-secret": webhookSecret,
         },
-        body: JSON.stringify({ recipeId: recipe.id, criteria }),
+        body: JSON.stringify({ recipeId, criteria }),
         signal: AbortSignal.timeout(10000),
       });
       if (!res.ok) throw new Error(`N8N ${res.status}`);
     } catch {
-      await supabaseAdmin
-        .from("recipes")
-        .update({ status: "error", title: "Génération indisponible" })
-        .eq("id", recipe.id);
+      await db
+        .update(recipes)
+        .set({ status: "error", title: "Génération indisponible" })
+        .where(eq(recipes.id, recipeId));
     }
   });
 
-  return Response.json({ recipeId: recipe.id }, { status: 201 });
+  return Response.json({ recipeId }, { status: 201 });
 }

@@ -22,11 +22,11 @@ export default function KookiNavbar() {
             Se connecter
           </Link>
           <FlowButton
-            href="/register"
+            href="/login"
             text={
               <>
-                <span className="hidden sm:inline">Commencer gratuitement</span>
-                <span className="sm:hidden">Commencer</span>
+                <span className="hidden sm:inline">Voir la démonstration</span>
+                <span className="sm:hidden">Démo</span>
               </>
             }
             className="px-5 py-2 text-xs"
